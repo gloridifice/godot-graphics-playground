@@ -70,7 +70,7 @@
 
 ## Split Radiance Cascades 间接光与 ReSTIR 直射
 
-- `addons/split_radiance_cascades/` 是独立 addon，不接入雾场或主场景。`SplitRadianceCascades` 作为 WorldEnvironment 子节点，在现有合成链后追加 Forward+ 的 POST_SKY 效果。可选 **Preview In Editor** 与运行时复用同一套快照和渲染代码；编辑器只覆盖当前编辑世界的 RenderingServer 合成链，不把临时 Compositor 写入场景。关闭预览、切换场景或移除节点时撤下效果、释放渲染资源；编辑器相机移动和调灯无需重建；修改静态几何、材质或源／代理路径后可点 **Rebuild GI Snapshot**。见[示例和接入说明](../addons/split_radiance_cascades/USAGE.md)。
+- `addons/split_radiance_cascades/` 是独立 addon，不接入雾场或主场景。`SplitRadianceCascades` 作为 WorldEnvironment 子节点，在现有合成链后追加 Forward+ 的 POST_SKY 表面照明效果，并在启用非零密度的雾时运行 POST_TRANSPARENT 体积效果。可选 **Preview In Editor** 与运行时复用同一套快照和渲染代码；编辑器只覆盖当前编辑世界的 RenderingServer 合成链，不把临时 Compositor 写入场景。关闭预览、切换场景或移除节点时撤下效果、释放渲染资源；编辑器相机移动和调灯无需重建；修改静态几何、材质或源／代理路径后可点 **Rebuild GI Snapshot**。见[示例和接入说明](../addons/split_radiance_cascades/USAGE.md)。
 - [`scenes/sponza_src_preview.tscn`](../scenes/sponza_src_preview.tscn) 默认在 3D 编辑视口预览 GI，也可按 F6 运行。使用 [Intel Sponza 2022 建筑和布幔](../assets/sponza/SOURCE.md) 的 430,092 个可见三角形及 2K JPG（质量 85）PBR 贴图；同源隐藏代理用 63,356 个三角形做世界空间求交，其中上下层拱顶与石拱直接沿用可见几何，避免简化面遮挡拱顶自身。相机可切三个视点或用键盘飞行。Sponza 与 addon 小房间共用右上角计时表：引擎报告视口渲染 CPU／GPU 毫秒，SRC 以每实例、每次采样会话的 RD 时间戳异步报告八段 CPU 提交与 GPU 执行时间，接收面绘制（Receiver）和最终合成（Apply）分列；P 隐藏停采，普通节点默认不插标记。`tests/sponza_src_preview_test.gd` 在运行时检查 GI 开关画面差、计时单位及停采／恢复。addon 的 `tests/editor_preview_test.tscn` 在真实 3D 编辑视口验证预览开关、点光源实时调色与关闭、静态几何手动重建和保存隔离。
 - Sponza 运行时按 **F** 可从飞行预览切到持火把的第一人称步行；[火把场景](../scenes/sponza_torch_walk.tscn)直接从底层拱廊开始，D3D12 使用原有追踪代理。首次进入步行时从建筑代理生成一份物理三角网格，胶囊与地面、墙、柱碰撞，布幔可穿过。玩家在 `Subject` 下，所以火把的暖色 OmniLight 走现有实时灯光更新；手和火把模型不会烘进静态快照，火苗动画不改变灯的能量。Tab 撤下玩家和光源，回到飞行。入口不改主场景与项目输入映射。
 - 主线程为静态不透明三角网格与材质生成求交和接收面快照，静态输入修改后显式 `rebuild()`。默认使用有 65,536 面预算的软件 BVH；可选 `Prefer Hardware Trace` 在设备支持 RD 光追管线时，以网格局部空间的每个独立表面建一个 BLAS、实例变换建 TLAS，处理 Trace 阶段（含次级和阴影射线）及可选的插件直射遮挡查询。建树与释放在渲染线程，不依赖内联 ray query；不支持时回退软件。同一代理下两后端共享采样、光照和级联算法；更换求交精度与更换后端是两件事。Directional／Omni 灯独立于快照：按节点进出树维护候选列表，检查有效灯光参数、世界变换和可见性。最多 8 盏；数据变化只上传灯光缓冲，不重建 BVH 或接收面。点光源连续平移时主次探针与采样序号保留；Merge 按位移和各灯对探针照明的估计贡献降低旧样本权重，弱灯移动不再大幅扰动固定灯的反弹光。只对连续更新的主缓存 C0 显示辐射做短时平滑，不把滤后的值反馈给区间历史或次级反弹；停止移动后逐渐退出。一次位移超过两个基础格宽或灯半径的四分之一，以及光源开关、增删、变色或变能量等突变，仍清空主次历史，防止留下旧光。GPU 从可见表面发射世界空间射线，按首次命中距离将光及此前区间的透射率写入四级稀疏方向探针；C3 接收超过 C2 边界的所有已知命中，真正未命中不发光。重叠 LOD 拆分样本权重；从远到近合并时，无局部样本或历史的方向保持无效，不被亮父级填充。稳定探针保留局部区间历史，次级命中写入独立粗缓存。
@@ -80,6 +80,18 @@
 - [ReSTIR DI 多灯拱廊](../scenes/sponza_restir_di.tscn)使用 12 盏插件点灯。Source Root 中的 `ReSTIRPointLight3D` 不创建原生渲染灯，表容量按需增长。接收面用当前反射率、深度与法线估计直射；SRC 的世界空间命中着色用相同灯位与衰减，另乘 Indirect Energy。软件和硬件分别复用 SRC 的 BVH 或 TLAS。示例启用 Hardware Trace Visible Geometry，硬件查询原模型，软件查询代理。
 - 软件 BVH 按三角形质心和子节点表面积划分。DI 与 SRC 共用插件点灯的方向分格索引，每格缓存候选三角形及剩余几何的保守深度下界。相机移动时仍可用该索引做精确阴影求交，灯位或半径变化时更新受影响的灯。软件逐灯直射参考独立遍历 BVH。
 - 每个视口独立保存 DI reservoir、表面与可见性。重投影及邻居复用在当前表面重算目标权重，目标权重只含漫反射亮度（与视线无关，可跨帧、跨邻居复用）；着色时对选中灯及误差预算内的各灯贡献叠加 GGX 高光（粗糙度取自视口 normal/roughness，非金属 F0 = 0.04，共用同一阴影结果），SRC 反弹仍为纯漫反射；灯列表重新编号及快照重建时失效。默认稳定模式按逐通道误差预算补查点灯遮挡，原始 ReSTIR、单帧 RIS 与逐灯参考可在同场景切换。合成时只对静止接收面的间接漫反射显示值做限长累积，次级反弹继续读探针。面板在执行直射时额外报告 DI temporal 和 DI shade。噪声验证与参数见[插件说明](../addons/split_radiance_cascades/USAGE.md)。
+
+- 可选 **Volumetric SRC** 独立于 `heightfield_fog`。均匀雾或快照局部指数高度雾在每个射线区间分别积分消光；方向桶用 `1/16320` 的满权重定点步长累计透射率，仍按 `L近 + T近 × L远` 合并。每瓦片新增一条球面射线，把三维探针写入同一稀疏表的 `8..11` 标签（比主表粗两级）；Trace 可用上一帧探针估计局部内散射，表面命中光也会照亮体积探针。关闭体积或密度为零时，不追踪该银行、不采样内散射、不调度体积 Pass。
+- `volumetric_effect.gd` 在 POST_TRANSPARENT 调度 `volumetric_pass.gd` 的 `64 × 36 × 32` 指数分层 Froxel，避免透明贴花盖住前方的雾。表面 SRC 和 ReSTIR DI 仍在 POST_SKY，体积合成不对透明物件逐层积分。软件查询 BVH／点灯分格；Vulkan 硬件 Raygen 复用同一 TLAS。Froxel 结合带遮挡的单灯相函数采样、方向性体积探针和重投影历史，随后积分并按每像素解析透射率合成；天空按最大距离截断。体积参数、快照或相机跃变等变更使 Froxel 历史失效，影响区间辐射的体积参数同时重置探针历史。计时额外报告 `Vol light` 和 `Vol apply`，不包含两次回调之间的引擎透明绘制。
+- [Sponza 太阳雾对照](../scenes/sponza_sun_fog.tscn) 复用 Sponza 预览几何和机位，只启用方向光，禁用环境光照和火把入口。启动开启雾；J 只改体积 GI 强度，保留太阳单次散射和消光，V 在合成与仅雾输出之间切换。
+- `volumetric_test.gd` 在 RTX 3070 上通过 Vulkan 软件／硬件和 D3D12 软件验证：纯吸收削弱表面 GI、无灯自发光体积间接光、遮挡阴影、高度消光、关闭还原及多反弹共存。固定 Sponza 拱廊的 SRC GPU 中位数如下（ms，基线 → 体积开启）。`software` 和 `hardware` 使用相同代理；完整逐阶段数据及 P95 见 [USAGE.md](../addons/split_radiance_cascades/USAGE.md#sponza-arcade体积开关逐阶段实测)。
+
+| 后端 | 720p | 1080p |
+| --- | ---: | ---: |
+| Vulkan 软件 BVH | 2.066 → 3.603 | 3.777 → 6.008 |
+| Vulkan 硬件，代理 | 0.641 → 1.649 | 1.221 → 3.114 |
+| Vulkan 硬件，可见几何 | 0.644 → 1.657 | 1.271 → 3.143 |
+| D3D12 软件 BVH | 2.755 → 4.425 | 5.242 → 8.929 |
 
 ## 水体边界
 

@@ -16,6 +16,7 @@ class Program:
 
 var _gi: Program
 var _direct: Program
+var _volumetric: Program
 var _scene_set: RID
 var _owned: Array[RID] = []
 
@@ -104,7 +105,17 @@ func direct_shader() -> RID:
 	return _direct.shader if _direct else RID()
 
 func dispatch(frame_set: RID, tiles: Vector2i, direct := false) -> void:
-	var program := _direct if direct else _gi
+	_dispatch_program(_direct if direct else _gi,frame_set,tiles)
+
+func volumetric_shader() -> RID:
+	if not _volumetric:
+		_volumetric = _build_program(preload("shaders/volumetric_hardware.glsl"))
+	return _volumetric.shader if _volumetric else RID()
+
+func dispatch_volumetric(frame_set: RID, dims: Vector3i) -> void:
+	_dispatch_program(_volumetric,frame_set,Vector2i(dims.x,dims.y*dims.z))
+
+func _dispatch_program(program: Program, frame_set: RID, tiles: Vector2i) -> void:
 	var list := _rd.raytracing_list_begin()
 	_rd.raytracing_list_bind_raytracing_pipeline(list, program.pipeline)
 	_rd.raytracing_list_bind_uniform_set(list, frame_set, 0)

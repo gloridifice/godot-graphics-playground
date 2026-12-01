@@ -1,5 +1,5 @@
 // Cascade is implicit in the table slice. The exact key, not its hash, is
-// compared; the high bits distinguish overlapping spatial LODs and both caches.
+// compared; the high bits distinguish overlapping spatial LODs and the probe banks.
 const uint NONE = 0xffffffffu;
 const uint WAYS = 8u;
 const float PI = 3.14159265359;
@@ -20,7 +20,7 @@ uint lookup(int c, uint key) {
 	for (uint i = start; i < start + WAYS; ++i) if (slots[i].x == key) return i;
 	return NONE;
 }
-#ifndef SRC_RAYGEN
+#if !defined(SRC_RAYGEN) && !defined(SRC_FROXEL)
 void acquire(int c, uint key) {
 	if (key == 0u) return;
 	uint start = bucket(c, key), id = NONE;
@@ -40,12 +40,15 @@ void acquire(int c, uint key) {
 	}
 }
 #endif
-int level_of(int tag) { return tag < 4 ? tag : tag - 2; } // secondary is two levels coarser
+int level_of(int tag) { return tag < 4 ? tag : (tag < 8 ? tag - 2 : tag - 6); }
+int ray_bank_count() { return 1 + p.options.x + int(p.vol_scale.w > 0.0); }
+int ray_bank_tag(int bank) { return bank > p.options.x ? 8 : bank * 4; }
 float spacing(int tag, int c) { return p.tuning.x * float(1 << (level_of(tag) + c)); }
 float interval_end(int tag, int c) { return p.tuning.y * float(1 << (level_of(tag) + 2*c)); }
 // One ray's confidence is shared between overlapping LODs in fixed point.
 // Each grid estimates the whole integral; blend normalized estimates at lookup.
 const uint LOD_ONE = 255u;
+const uint T_SCALE = 64u;
 float lod_at(vec3 pos) {
 	float distance_ratio = distance(pos, p.camera[3].xyz) / p.tuning.z;
 	float coordinate_ratio = max(max(abs(pos.x), abs(pos.y)), abs(pos.z)) / (120.0 * p.tuning.x);

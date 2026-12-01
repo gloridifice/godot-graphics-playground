@@ -21,7 +21,17 @@ func _zeros(size: int) -> PackedByteArray:
 
 func _run() -> void:
 	var rd := RenderingServer.get_rendering_device()
-	var params := _zeros(240)
+	_run_case(rd, false)
+	_run_case(rd, true)
+	print("Split RC directional bins: %d failure(s)" % _failures)
+	quit.call_deferred(1 if _failures else 0)
+
+func _run_case(rd: RenderingDevice, fog: bool) -> void:
+	var params := _zeros(352)
+	if fog:
+		params.encode_float(240, log(2.0)) # T(1m)=1/2, T(2m)=1/4
+		params.encode_float(252, 24.0)
+		params.encode_float(284, 1.0)
 	# World origin lies one quarter of the way through the log-distance fade.
 	params.encode_float(112, pow(2.0,0.65+0.35*0.25)) # camera translation x
 	for c in 4:
@@ -39,7 +49,18 @@ func _run() -> void:
 	for b in range(64,320): # all C1 directions share the same known red background
 		bins.encode_float(b*64+48,2.0)
 		bins.encode_float(b*64+60,1.0)
-	var ids: Array[RID] = [rd.uniform_buffer_create(240,params)]
+	var volume := _zeros(32)
+	if fog:
+		for i in 3: # No volume-bank rays; inject one local scatter estimate on ray 1.
+			incoming.append(Vector4(0,0,0,-1))
+			incoming.append(Vector4.ZERO)
+		var direction := Vector4(1,0,0,0)
+		volume = PackedVector4Array([
+			Vector4(0,0,0,-1), direction,
+			Vector4(1,0,0,0.5), direction,
+			Vector4(0,0,0,-1), direction,
+		]).to_byte_array()
+	var ids: Array[RID] = [rd.uniform_buffer_create(352,params)]
 	for data: PackedByteArray in [_zeros(32*16),_zeros(64),_zeros(32*4),bins,incoming.to_byte_array(),_zeros(64),_zeros(64),_zeros(64),_zeros(64)]:
 		ids.append(rd.storage_buffer_create(data.size(),data))
 	_owned.append_array(ids)
@@ -55,6 +76,8 @@ func _run() -> void:
 		ids.append(texture)
 		_owned.append(texture)
 	ids.append(ids[9]) # Empty shadow tile header for this lightless fixture.
+	ids.append(rd.storage_buffer_create(volume.size(),volume))
+	_owned.append(ids.back())
 	var uniforms: Array[RDUniform] = []
 	for i in ids.size():
 		var u := RDUniform.new()
@@ -91,15 +114,37 @@ func _run() -> void:
 			var red := result.decode_float(offset+48)
 			var weight := result.decode_float(offset+60)
 			var expected_red: float = [0.0,0.0,2.0,3.0][d]
+			var expected_t := 0.0
+			if d == 2:
+				expected_t = pow(0.5,1 << level) if fog else 1.0
+				if fog: expected_red = sqrt(0.5) + 2.0*expected_t
+			elif d == 3 and fog:
+				expected_red *= pow(0.5,0.1)
+			var transmission := result.decode_float(offset+44)
 			var expected_weight := 0.0 if d == 0 else expected_mass
 			var label: String = ["unsampled","blocked","transmitted","emissive"][d]
-			_check(absf(red-expected_red) < 0.01 and absf(weight-expected_weight) < 0.005,
-				"LOD %d %s: red=%.3f weight=%.3f (expected %.3f / %.3f)" % [level,label,red,weight,expected_red,expected_weight])
+			_check(absf(red-expected_red) < 0.01 and absf(weight-expected_weight) < 0.005 and absf(transmission-expected_t) < 0.0003,
+				"fog=%s LOD %d %s: red=%.3f weight=%.3f T=%.4f (expected %.3f / %.3f / %.4f)" % [fog,level,label,red,weight,transmission,expected_red,expected_weight,expected_t])
 	_check(levels == 3,"both overlapping LODs contributed")
+	if fog:
+		# C1 deposit is still intact; its transmission must exclude C0.
+		var parents := rd.buffer_get_data(ids[1],8*16,8*16)
+		var outer := rd.buffer_get_data(ids[4],64*64,256*64)
+		var checked := 0
+		for id in 8:
+			var key := parents.decode_u32(id*16)
+			if key == 0: continue
+			var level := (key-1)>>27
+			var offset := (id*32+4)*64 # ray 1: finest direction 16, ancestor 4
+			var mass := outer.decode_u32(offset+16)
+			var t := float(outer.decode_u32(offset+12))/maxf(1,mass*64)
+			var expected_t := pow(0.5,3 << level)
+			_check(mass > 0 and absf(t-expected_t) < 0.0003,"C1 LOD %d local transmission %.5f (expected %.5f)" % [level,t,expected_t])
+			checked |= 1<<level
+		_check(checked == 3,"both outer LODs received the crossing ray")
 	for rid: RID in [bindings,pipeline,shader]: rd.free_rid(rid)
 	for rid in _owned: rd.free_rid(rid)
-	print("Split RC directional bins: %d failure(s)" % _failures)
-	quit.call_deferred(1 if _failures else 0)
+	_owned.clear()
 
 func _check(ok: bool, message: String) -> void:
 	if ok: print("PASS: ",message)

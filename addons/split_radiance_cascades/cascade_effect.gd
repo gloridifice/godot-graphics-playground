@@ -8,7 +8,7 @@ const Snapshot := preload("scene_snapshot.gd")
 const DirectPass := preload("restir_pass.gd")
 const CAPACITY := [8192, 2048, 512, 256] # power of two, at least eight ways
 const MAX_TILES := 262144 # also bounds the per-bank uint32 sums in merge.inc
-const PARAM_BYTES := 240
+const PARAM_BYTES := 352
 const EDITOR_SETTLE_FRAMES := 64
 
 const Profiler := preload("stage_profiler.gd")
@@ -21,6 +21,9 @@ var editor_redraw: Callable
 var _editor_views := {} # render target -> [unjittered view key, draws remaining]
 var _receiver := ReceiverPass.new()
 var _direct := DirectPass.new()
+var _volume := preload("volumetric_pass.gd").new()
+var _volume_target: RID
+var _volume_timed := false
 var _shadow_tiles := preload("point_shadow_tiles.gd").new()
 var _direct_mode := 0
 var _direct_error := 0.0002
@@ -42,6 +45,11 @@ var _active: RID
 var _bins: RID
 var _args: RID
 var _rays: RID
+var _vol_rays: RID
+var _vol_ray_bytes := 0
+var _vol_medium := Vector4.ZERO
+var _vol_scatter := Vector4.ZERO
+var _vol_scale := Vector4.ZERO
 var _light_buffer: RID
 var _scene_buffers: Array[RID] = []
 var _layout := PackedByteArray()
@@ -70,6 +78,7 @@ func configure(tuning: Vector4, options: Vector4i, strength: float, reset: bool,
 	if reset:
 		_frame = 0
 		_light_travel = PackedFloat32Array()
+		_volume.reset()
 	if reset or _direct_mode != direct_mode or options.z != _options.z:
 		_direct.revision += 1
 	_direct_mode = direct_mode
@@ -77,6 +86,17 @@ func configure(tuning: Vector4, options: Vector4i, strength: float, reset: bool,
 	_tuning = tuning
 	_options = options
 	_strength = strength
+
+func configure_volumetric(medium: Vector4, scatter: Vector4, scale: Vector4) -> void:
+	if medium == _vol_medium and scatter == _vol_scatter and scale == _vol_scale: return
+	# Light-source weights also feed the stored local intervals, not just Froxels.
+	if (_vol_scale.w > 0.0 or scale.w > 0.0) and (medium != _vol_medium or scatter != _vol_scatter or \
+			Vector3(scale.x,scale.y,scale.w) != Vector3(_vol_scale.x,_vol_scale.y,_vol_scale.w)):
+		_reset_light_history()
+	_volume.reset()
+	_vol_medium = medium
+	_vol_scatter = scatter
+	_vol_scale = scale
 
 func set_profiler(profiler: Profiler) -> void:
 	_profiler = profiler
@@ -231,7 +251,8 @@ func _consume_light_travel() -> bool:
 	return moving
 
 func _reset_light_history() -> void:
-	_frame = 0 # PREPARE clears both probe banks before TRACE can read history.
+	_frame = 0 # PREPARE clears all probe banks before TRACE can read history.
+	_volume.reset()
 	_light_travel = PackedFloat32Array()
 	_request_light_redraw()
 
@@ -241,6 +262,7 @@ func _request_light_redraw() -> void:
 		editor_redraw.call_deferred()
 
 func _render_callback(_type: int, data: RenderData) -> void:
+	_volume_target = RID()
 	if _failed or _scene_buffers.size() != 3 or not _has_light_buffer():
 		return
 	var buffers := data.get_render_scene_buffers() as RenderSceneBuffersRD
@@ -257,13 +279,22 @@ func _render_callback(_type: int, data: RenderData) -> void:
 	if size.x <= 0 or size.y <= 0:
 		return
 	var draw_direct := not _point_ids.is_empty() and (_options.z == 0 or _options.z == 5)
-	var timed := _profiler != null and _profiler.begin(_rd,draw_direct)
+	var medium_active := _vol_scale.w > 0.0
+	var timed := _profiler != null and _profiler.begin(_rd,draw_direct,medium_active)
 	var stride := _options.x
 	var tiles := (size + Vector2i.ONE*(stride-1)) / stride
 	while tiles.x*tiles.y > MAX_TILES:
 		stride += 1
 		tiles = (size + Vector2i.ONE*(stride-1)) / stride
-	var bytes_needed := tiles.x * tiles.y * 32 * (1 + _options.y)
+	var bytes_needed := tiles.x * tiles.y * 32 * (1 + _options.y + int(_vol_scale.w > 0.0))
+	var vol_bytes := bytes_needed if _vol_scale.w > 0.0 else 32
+	if _vol_ray_bytes != vol_bytes:
+		_free(_vol_rays)
+		_vol_rays = _rd.storage_buffer_create(vol_bytes)
+		_vol_ray_bytes = vol_bytes
+		if not _vol_rays.is_valid():
+			_failure("volume ray scratch buffer")
+			return
 	if _ray_bytes != bytes_needed:
 		_free(_rays)
 		_rays = _rd.storage_buffer_create(bytes_needed)
@@ -314,6 +345,11 @@ func _render_callback(_type: int, data: RenderData) -> void:
 	values.append_array(PackedInt32Array([size.x, size.y, stride, _frame, _options.y, _options.z, _options.w, _light_count]).to_byte_array())
 	var travel := _consume_light_travel()
 	values.append_array(PackedFloat32Array([_strength, float(travel), display_history, 0]).to_byte_array())
+	values.append_array(PackedVector4Array([_vol_medium, _vol_scatter, _vol_scale]).to_byte_array())
+	if medium_active:
+		values.append_array(_volume.previous_clip(buffers.get_render_target(),size,xf,projection,clip,_vol_medium.w))
+	else:
+		values.resize(PARAM_BYTES)
 	_rd.buffer_update(_params, 0, PARAM_BYTES, values)
 	var tile_groups := (tiles + Vector2i(7,7)) / 8
 	_dispatch(bindings, Stage.PREPARE, 0, Vector2i((_slots+63)/64, 1))
@@ -346,8 +382,28 @@ func _render_callback(_type: int, data: RenderData) -> void:
 				_light_count-_point_ids.size(),_point_ids.size(),_scene_buffers,_shadow_tiles.buffer,_rt,_direct_mode,_direct_error,_profiler if timed else null):
 			_failure("ReSTIR direct lighting")
 			return
+	if medium_active:
+		_volume_target = buffers.get_render_target()
+		_volume_timed = timed
 	if editor_redraw.is_valid():
 		_settle_editor_view(buffers.get_render_target(), [xf, size, projection.x.x, projection.y.y])
+
+func render_volume(data: RenderData) -> void:
+	if _failed or _vol_scale.w <= 0.0 or not _volume_target.is_valid():
+		return
+	var buffers := data.get_render_scene_buffers() as RenderSceneBuffersRD
+	if not buffers or buffers.get_render_target() != _volume_target:
+		return
+	_volume_target = RID()
+	var profiler := _profiler if _volume_timed else null
+	if profiler:
+		profiler.begin_volume(_rd)
+	var uniforms: Array[RDUniform] = []
+	for pair in [[0,_params],[1,_table],[4,_bins],[6,_scene_buffers[0]],[7,_scene_buffers[1]],
+			[9,_light_buffer],[10,buffers.get_depth_layer(0)],[12,buffers.get_color_layer(0)],[15,_shadow_tiles.buffer]]:
+		uniforms.append(_uniform(pair[0],pair[1]))
+	if not _volume.draw(_rd,buffers.get_internal_size(),uniforms,_rt,profiler):
+		_failure("volumetric light or resolve")
 
 func _settle_editor_view(target: RID, view_key: Array) -> void:
 	# The editor normally draws only on changes. Accumulate after a move, zoom,
@@ -376,22 +432,25 @@ func _uniform_set(depth: RID, normal: RID, color: RID, albedo: RID, hardware := 
 	var uniforms: Array[RDUniform] = []
 	var ids: Array[RID] = [_params, _table, _counts, _active, _bins, _rays]
 	ids.append_array(_scene_buffers)
-	ids.append_array([_light_buffer, depth, normal, color, albedo, _indirect_display, _shadow_tiles.buffer])
+	ids.append_array([_light_buffer, depth, normal, color, albedo, _indirect_display, _shadow_tiles.buffer, _vol_rays])
 	for i in ids.size():
-		if hardware and i not in [0,1,4,5,8,9,10,11]: continue
-		var u := RDUniform.new()
-		u.binding = i
-		u.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER
-		if i == 0:
-			u.uniform_type = RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER
-		elif i == 10 or i == 11 or i == 13:
-			u.uniform_type = RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE
-			u.add_id(_sampler)
-		elif i == 12 or i == 14:
-			u.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
-		u.add_id(ids[i])
-		uniforms.append(u)
+		if hardware and i not in [0,1,4,5,8,9,10,11,16]: continue
+		uniforms.append(_uniform(i,ids[i]))
 	return UniformSetCacheRD.get_cache(_rt.shader if hardware else _shader, 0, uniforms)
+
+func _uniform(binding: int, id: RID) -> RDUniform:
+	var u := RDUniform.new()
+	u.binding = binding
+	u.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER
+	if binding == 0:
+		u.uniform_type = RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER
+	elif binding == 10 or binding == 11 or binding == 13:
+		u.uniform_type = RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE
+		u.add_id(_sampler)
+	elif binding == 12 or binding == 14:
+		u.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
+	u.add_id(id)
+	return u
 
 func _matrix(m: Projection) -> PackedByteArray:
 	return PackedVector4Array([m.x, m.y, m.z, m.w]).to_byte_array()
@@ -410,6 +469,7 @@ func close() -> void:
 		_rt.close()
 		_rt = null
 	_direct.close()
+	_volume.close()
 	_shadow_tiles.close()
 	_receiver.close()
 	for buffer in _scene_buffers:
@@ -417,5 +477,5 @@ func close() -> void:
 	_scene_buffers.clear()
 	if _has_light_buffer():
 		_free(_light_buffer)
-	for rid: RID in [_indirect_display, _rays, _bins, _active, _args, _counts, _table, _params, _sampler, _pipeline, _shader]:
+	for rid: RID in [_indirect_display, _vol_rays, _rays, _bins, _active, _args, _counts, _table, _params, _sampler, _pipeline, _shader]:
 		_free(rid)

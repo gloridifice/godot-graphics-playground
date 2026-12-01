@@ -1,0 +1,33 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/sponza_src_preview.tscn" id="1_sponza"]
+[ext_resource type="Script" path="res://scripts/sponza_sun_fog_controls.gd" id="2_controls"]
+
+[node name="SponzaSunFog" instance=ExtResource("1_sponza")]
+script = ExtResource("2_controls")
+
+[node name="SplitRadianceCascades" parent="WorldEnvironment" index="0"]
+prefer_hardware_trace = true
+hardware_trace_visible_geometry = true
+volumetric_enabled = true
+volumetric_density = 0.075
+volumetric_albedo = Color(0.95, 0.95, 0.95, 1)
+volumetric_anisotropy = 0.55
+volumetric_height_falloff = 0.075
+volumetric_base_height = 4.0
+volumetric_max_distance = 32.0
+
+[node name="Sun" parent="Subject" index="3"]
+rotation = Vector3(-1.1, 1.17, 0)
+visible = true
+light_energy = 3.2
+light_indirect_energy = 2.0
+
+[node name="GalleryLight" parent="Subject" index="4"]
+visible = false
+
+[node name="Camera3D" parent="." index="3"]
+allow_torch_walk = false
+
+[node name="Caption" parent="HUD" index="0"]
+text = "Sponza Sun Fog   |   J  Indirect fog   |   V  Composite / Fog only"

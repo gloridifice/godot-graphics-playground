@@ -1,6 +1,7 @@
 extends SceneTree
 ## No args: Nave. User arg software|hardware|visible|no-proxy: fixed Arcade view,
 ## identical lights/sampling, compare the intersection backends and trace geometry.
+## Add --volumetric after the mode to enable SRC fog with its authored defaults.
 ## GPU timestamps after warm-up, not an FPS estimate.
 const Preview := preload("res://scenes/sponza_src_preview.tscn")
 var _capturing := false
@@ -16,8 +17,10 @@ func _run() -> void:
 		return
 	var args := OS.get_cmdline_user_args()
 	var mode := "nave" if args.is_empty() else String(args[0])
-	if mode not in ["nave", "software", "hardware", "visible", "no-proxy"]:
-		push_error("Expected software, hardware, visible or no-proxy after --")
+	var volumetric := args.size() == 2 and args[1] == "--volumetric"
+	if mode not in ["nave", "software", "hardware", "visible", "no-proxy"] or \
+			(args.size() > 1 and not volumetric):
+		push_error("Expected [software|hardware|visible|no-proxy] [--volumetric] after --")
 		quit(2)
 		return
 	var ab := mode != "nave"
@@ -32,6 +35,7 @@ func _run() -> void:
 	var scene := Preview.instantiate()
 	var gi: SplitRadianceCascades = scene.get_node("WorldEnvironment/SplitRadianceCascades")
 	if ab: gi.prefer_hardware_trace = hardware
+	gi.volumetric_enabled = volumetric
 	root.add_child(scene)
 	current_scene = scene
 	var camera: Camera3D = scene.get_node("Camera3D")
@@ -73,11 +77,12 @@ func _run() -> void:
 			var gpu_ms := RenderingServer.viewport_get_measured_render_time_gpu(vp)
 			if gpu_ms > 0.0: _record("Viewport",gpu_ms)
 		_capturing = false
-		if not _rows.has("Viewport") or not _rows.has("SRC total") or (ab and _rows.Trace.size() < 28):
+		if not _rows.has("Viewport") or not _rows.has("SRC total") or (ab and _rows.Trace.size() < 28) or \
+				_rows.has("Vol light") != volumetric or _rows.has("Vol apply") != volumetric:
 			push_error("No completed GPU timings for %s" % size)
 			quit(2)
 			return
-		print("Sponza ","Arcade / "+mode if ab else "Nave", " ",root.get_texture().get_size(), "; render scale ",root.scaling_3d_scale,"; stride ",gi.ray_stride,"; multi ",gi.multi_bounce,"; GPU ms (median / p95, sample count):")
+		print("Sponza ","Arcade / "+mode if ab else "Nave", " ",root.get_texture().get_size(), "; render scale ",root.scaling_3d_scale,"; stride ",gi.ray_stride,"; multi ",gi.multi_bounce,"; volumetric ",volumetric,"; GPU ms (median / p95, sample count):")
 		for key: String in _rows:
 			var values: Array = _rows[key]
 			values.sort()

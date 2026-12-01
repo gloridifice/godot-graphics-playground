@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://diu1pe2jb8xmd"
+path="res://.godot/imported/volumetric_hardware.glsl-2aa0845fbae51ad2f4dcc2c26d9bc676.res"
+
+[deps]
+
+source_file="res://addons/split_radiance_cascades/shaders/volumetric_hardware.glsl"
+dest_files=["res://.godot/imported/volumetric_hardware.glsl-2aa0845fbae51ad2f4dcc2c26d9bc676.res"]
+
+[params]
+

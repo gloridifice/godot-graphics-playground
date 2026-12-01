@@ -4,15 +4,17 @@ const Walker := preload("res://scenes/sponza_walk/player.gd")
 const WalkScene := preload("res://scenes/sponza_walk/torch_player.tscn")
 @export var viewpoints: Array[Marker3D] = []
 @export var start_on_foot := false
+@export var allow_torch_walk := true
 var _walker: Walker
 var _surface: StaticBody3D
 var _owns_mouse := false
 
 func _ready() -> void:
-	get_parent().navigation_hint = "Fly: " + get_parent().navigation_hint + "\nF  torch walk / lock mouse    Mouse  look    WASD / Shift  walk / run    T  torch    Esc  release    Tab  fly"
-	get_window().focus_exited.connect(_release_mouse)
+	if allow_torch_walk:
+		get_parent().navigation_hint = "Fly: " + get_parent().navigation_hint + "\nF  torch walk / lock mouse    Mouse  look    WASD / Shift  walk / run    T  torch    Esc  release    Tab  fly"
+		get_window().focus_exited.connect(_release_mouse)
 	set_physics_process(false)
-	if start_on_foot:
+	if allow_torch_walk and start_on_foot:
 		_enter_walk.call_deferred(_arcade()) # show the torch at launch; capture only on F
 
 func _arcade() -> Transform3D:
@@ -71,7 +73,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo: return
-	if event.is_action_pressed("capture_mouse"):
+	if allow_torch_walk and event.is_action_pressed("capture_mouse"):
 		if not _walker: _enter_walk(global_transform)
 		if _locked(): _release_mouse()
 		elif _walker and get_window().has_focus():

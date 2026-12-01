@@ -5,13 +5,14 @@ extends Node
 ## Geometry snapshots are explicit; supported scene lights update automatically.
 
 const Effect := preload("cascade_effect.gd")
+const VolumeEffect := preload("volumetric_effect.gd")
 const Snapshot := preload("scene_snapshot.gd")
 const Lights := preload("scene_lights.gd")
 const Profiler := preload("stage_profiler.gd")
-## One completed callback, milliseconds per stage: Vector2(CPU submission, GPU execution).
+## One completed render sample, milliseconds per stage: Vector2(CPU submission, GPU execution).
 ## An empty sample invalidates old timings (effect off, reset or no session).
 signal timings_updated(times_ms: Dictionary)
-enum View { COMPOSITE, INDIRECT_ONLY, PROBE_CELLS, LOD_BLEND, LOCAL_INTERVAL, DIRECT_ONLY }
+enum View { COMPOSITE, INDIRECT_ONLY, PROBE_CELLS, LOD_BLEND, LOCAL_INTERVAL, DIRECT_ONLY, VOLUMETRIC_ONLY }
 enum DirectMode { RESTIR, RAW_RESTIR, SINGLE_FRAME_RIS, ALL_LIGHTS }
 
 @export var enabled := true:
@@ -25,6 +26,7 @@ enum DirectMode { RESTIR, RAW_RESTIR, SINGLE_FRAME_RIS, ALL_LIGHTS }
 				_sync_lights()
 			_sync(true)
 			_effect.enabled = value
+			_volume_effect.enabled = value and _volumetric_active()
 ## Show GI in the edited scene without changing whether the game uses it.
 @export var preview_in_editor := false:
 	set(value):
@@ -77,6 +79,7 @@ enum DirectMode { RESTIR, RAW_RESTIR, SINGLE_FRAME_RIS, ALL_LIGHTS }
 	set(value):
 		history_retention = clampf(value, 0.0, 0.99)
 		_sync(false)
+		_sync_volumetric()
 @export var multi_bounce := true:
 	set(value):
 		multi_bounce = value
@@ -91,6 +94,45 @@ enum DirectMode { RESTIR, RAW_RESTIR, SINGLE_FRAME_RIS, ALL_LIGHTS }
 	set(value):
 		direct_error_budget = maxf(0.0, value)
 		_sync(false)
+@export_group("Volumetric")
+@export var volumetric_enabled := false:
+	set(value):
+		volumetric_enabled = value
+		_sync_volumetric(true)
+@export_range(0.0, 2.0, 0.001, "suffix:m⁻¹") var volumetric_density := 0.06:
+	set(value):
+		var was_active := _volumetric_active()
+		volumetric_density = clampf(value,0.0,2.0)
+		_sync_volumetric(was_active != _volumetric_active())
+@export var volumetric_albedo := Color(0.88,0.90,0.94):
+	set(value):
+		volumetric_albedo = value
+		_sync_volumetric()
+@export_range(-0.9, 0.9, 0.01) var volumetric_anisotropy := 0.55:
+	set(value):
+		volumetric_anisotropy = clampf(value,-0.9,0.9)
+		_sync_volumetric()
+@export_range(0.0, 4.0, 0.01, "suffix:m⁻¹") var volumetric_height_falloff := 0.0:
+	set(value):
+		volumetric_height_falloff = clampf(value,0.0,4.0)
+		_sync_volumetric()
+## Height relative to the trace snapshot origin (usually Source Root).
+@export var volumetric_base_height := 0.0:
+	set(value):
+		volumetric_base_height = value
+		_sync_volumetric()
+@export_range(2.0, 256.0, 0.5, "suffix:m") var volumetric_max_distance := 48.0:
+	set(value):
+		volumetric_max_distance = clampf(value,2.0,256.0)
+		_sync_volumetric()
+@export_range(0.0, 4.0, 0.01) var volumetric_direct_strength := 1.0:
+	set(value):
+		volumetric_direct_strength = clampf(value,0.0,4.0)
+		_sync_volumetric()
+@export_range(0.0, 4.0, 0.01) var volumetric_gi_strength := 1.0:
+	set(value):
+		volumetric_gi_strength = clampf(value,0.0,4.0)
+		_sync_volumetric()
 @export_group("Debug")
 @export var profile_stages := false:
 	set(value):
@@ -106,6 +148,7 @@ enum DirectMode { RESTIR, RAW_RESTIR, SINGLE_FRAME_RIS, ALL_LIGHTS }
 		_sync(false)
 
 var _effect: Effect
+var _volume_effect: VolumeEffect
 var _host: WorldEnvironment
 var _original: Compositor
 var _installed: Compositor
@@ -173,7 +216,11 @@ func _install() -> void:
 	_installed = Compositor.new()
 	_effect = Effect.new()
 	_effect.enabled = enabled
+	_volume_effect = VolumeEffect.new()
+	_volume_effect.source = _effect
+	_volume_effect.enabled = enabled and _volumetric_active()
 	effects.append(_effect)
+	effects.append(_volume_effect)
 	_installed.compositor_effects = effects
 	if _editor_scenario.is_valid():
 		# WorldEnvironment.compositor is serialized. Override only the live scenario,
@@ -185,6 +232,7 @@ func _install() -> void:
 	else:
 		_host.compositor = _installed
 	_sync(false)
+	_sync_volumetric()
 	rebuild()
 
 ## Recollect after moving/editing static geometry or materials.
@@ -236,6 +284,19 @@ func _sync(reset: bool) -> void:
 		var options := Vector4i(ray_stride, int(multi_bounce), view, debug_cascade)
 		RenderingServer.call_on_render_thread(_effect.configure.bind(tuning, options, strength, reset, direct_mode, direct_error_budget))
 
+func _volumetric_active() -> bool:
+	return volumetric_enabled and volumetric_density > 0.0
+
+func _sync_volumetric(reset_profiler := false) -> void:
+	if not _effect: return
+	if reset_profiler: _reset_profiler()
+	_volume_effect.enabled = enabled and _volumetric_active()
+	var medium := Vector4(volumetric_density,volumetric_height_falloff,volumetric_base_height,volumetric_max_distance)
+	var albedo := volumetric_albedo.srgb_to_linear().clamp()
+	var scatter := Vector4(albedo.r,albedo.g,albedo.b,volumetric_anisotropy)
+	var scale := Vector4(volumetric_direct_strength,volumetric_gi_strength,history_retention,float(_volumetric_active()))
+	RenderingServer.call_on_render_thread(_effect.configure_volumetric.bind(medium,scatter,scale))
+
 func _exit_tree() -> void:
 	_uninstall()
 	request_ready()
@@ -248,6 +309,7 @@ func _uninstall() -> void:
 	_live_lights = null
 	if _effect:
 		_effect.enabled = false
+		_volume_effect.enabled = false
 		if _editor_scenario.is_valid():
 			# Use the current authored chain, including edits made while previewing.
 			var authored := _host.compositor
@@ -260,6 +322,7 @@ func _uninstall() -> void:
 		# reference until the render thread finishes all queued work and disposal.
 		RenderingServer.call_on_render_thread(_dispose.bind(_effect))
 		_effect = null
+		_volume_effect = null
 	_installed = null
 	_original = null
 	_host = null

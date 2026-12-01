@@ -17,13 +17,16 @@ layout(rgba16f,set=0,binding=14) uniform image2D indirect_display;
 #include "scene_query.inc"
 #include "point_shadow_tiles.inc"
 #include "surface.inc"
+#include "volumetric_medium.inc"
+#include "volumetric_source.inc"
 #include "trace.inc"
 #include "light_motion.inc"
 #include "merge.inc"
 
 void apply_pixel(ivec2 pixel) {
 	if (any(greaterThanEqual(pixel,p.grid.xy))) return;
-	if (p.options.y == 5) { // Direct-only starts from black, including sky and non-receivers.
+	if (p.options.y == 6 && p.vol_scale.w > 0.0) return; // Volume apply replaces HDR.
+	if (p.options.y >= 5) { // Direct-only and inactive volume-only start black.
 		imageStore(color_tex,pixel,vec4(vec3(0),imageLoad(color_tex,pixel).a));
 		return;
 	}
@@ -88,17 +91,18 @@ void main() {
 		if (any(greaterThanEqual(tile,size))) return;
 		int index = tile.x + size.x*tile.y, tile_count = size.x*size.y;
 		if (cmd.stage == 1) { trace_tile(tile,index,tile_count); return; }
-		for (int bank = 0; bank <= p.options.x; ++bank) {
-			Ray ray = rays[index + bank*tile_count];
+		for (int bank = 0; bank < ray_bank_count(); ++bank) {
+			int i = index + bank*tile_count;
+			Ray ray = rays[i];
 			if (ray.origin_t.w < 0.0) continue;
 			float lod = lod_at(ray.origin_t.xyz);
 			uint hi = uint(round(fract(lod)*float(LOD_ONE)));
 			for (int l=int(lod); l<=int(ceil(lod)); ++l) {
 				uint mass = l == int(lod) ? LOD_ONE-hi : hi;
 				if (mass == 0u) continue;
-				int tag = l + bank*4;
+				int tag = l + ray_bank_tag(bank);
 				if (cmd.stage == 2) acquire(0,key_at(ray.origin_t.xyz,tag,0));
-				else deposit(ray,tag,mass);
+				else deposit(ray,i,tag,mass);
 			}
 		}
 	}
