@@ -1,0 +1,43 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/cortao/demo.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/sponza/palace.gltf" id="2"]
+[ext_resource type="PackedScene" path="res://assets/sponza/curtains.gltf" id="3"]
+[ext_resource type="Script" path="res://addons/cortao/cortao.gd" id="4"]
+
+[sub_resource type="CompositorEffect" id="AO"]
+script = ExtResource("4")
+
+[sub_resource type="Compositor" id="Compositor"]
+compositor_effects = Array[CompositorEffect]([SubResource("AO")])
+
+[sub_resource type="Environment" id="Env"]
+background_mode = 1
+background_color = Color(0.4,0.5,0.6,1)
+ambient_light_source = 2
+ambient_light_color = Color(0.85,0.88,0.94,1)
+
+[node name="CORTAOSponza" type="Node3D"]
+script = ExtResource("1")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env")
+compositor = SubResource("Compositor")
+
+[node name="Palace" parent="." instance=ExtResource("2")]
+[node name="Curtains" parent="." instance=ExtResource("3")]
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-60,30,0)
+shadow_enabled = true
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(-0.18512951, -0.1913811, -0.96389854, 0, 0.98085344, -0.19474748, 0.9827141, -0.036053505, -0.18158491, -8.81, 1.59, -0.86)
+fov = 59.0
+far = 90.0
+
+[node name="HUD" type="CanvasLayer" parent="."]
+[node name="Label" type="Label" parent="HUD"]
+offset_left = 16
+offset_top = 12
+theme_override_constants/outline_size = 5

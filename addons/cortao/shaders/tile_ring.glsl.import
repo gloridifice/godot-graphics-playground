@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bonkk0atufk6e"
+path="res://.godot/imported/tile_ring.glsl-469a3ff4eb3c73b18bd7ab558a31a609.res"
+
+[deps]
+
+source_file="res://addons/cortao/shaders/tile_ring.glsl"
+dest_files=["res://.godot/imported/tile_ring.glsl-469a3ff4eb3c73b18bd7ab558a31a609.res"]
+
+[params]
+

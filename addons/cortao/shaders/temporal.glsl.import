@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bpcw05f6xqp4w"
+path="res://.godot/imported/temporal.glsl-18c308941c5a6a929ab9af8a613e460b.res"
+
+[deps]
+
+source_file="res://addons/cortao/shaders/temporal.glsl"
+dest_files=["res://.godot/imported/temporal.glsl-18c308941c5a6a929ab9af8a613e460b.res"]
+
+[params]
+

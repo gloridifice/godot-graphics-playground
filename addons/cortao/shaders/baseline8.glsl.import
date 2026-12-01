@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://b3xrwhl0lbbdv"
+path="res://.godot/imported/baseline8.glsl-0b999eadd2795fcbcc352afabc8fdd36.res"
+
+[deps]
+
+source_file="res://addons/cortao/shaders/baseline8.glsl"
+dest_files=["res://.godot/imported/baseline8.glsl-0b999eadd2795fcbcc352afabc8fdd36.res"]
+
+[params]
+

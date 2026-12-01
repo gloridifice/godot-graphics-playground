@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://beo8ur401t623"
+path="res://.godot/imported/denoise.glsl-cef5d950c748f22c1a93213a63a45276.res"
+
+[deps]
+
+source_file="res://addons/cortao/shaders/denoise.glsl"
+dest_files=["res://.godot/imported/denoise.glsl-cef5d950c748f22c1a93213a63a45276.res"]
+
+[params]
+

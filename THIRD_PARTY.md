@@ -23,6 +23,11 @@
 - `scenes/fog_playground.tscn` is based on the upstream test map, with a renamed root, no shared scene UID, and three local fog fields; it still references the vendored addon assets. `scripts/fog_playground.gd` bridges its CSG surfaces to the heightfield baker without changing upstream assets.
 - Usage and detailed provenance: `addons/JehenoThirdPersonController/SOURCE.md`; upstream documentation is retained in its `README.md`.
 
+## CORTAO
+
+- [theagentd/CORTAO](https://github.com/theagentd/CORTAO/tree/420b168d88dd6f9276077ba62f3711cac9d7b46c), MIT © Daniel Isheden; notice in `addons/cortao/LICENSE-CORTAO`.
+- `addons/cortao/shaders/` adapts the base, prepass and main pass for Godot and adds an experimental tiled variant. The 24×24×16 32-ray integer LUT is the upstream binary.
+
 ## Intel Sponza 2022 and Colorful Curtains
 
 - [Intel GPU Research Samples](https://www.intel.com/content/www/us/en/developer/topic-technology/graphics-research/samples.html), *Intel Sample Library* (2022), Frank Meinl and Anton Kaplanyan; addon crew and reference photographers credited in the [upstream notice](assets/sponza/credits_license.txt).

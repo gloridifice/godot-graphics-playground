@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bl6scrc4b1lnd"
+path="res://.godot/imported/depth_budget.glsl-acbfe31549034840995cd487615145fb.res"
+
+[deps]
+
+source_file="res://addons/cortao/shaders/depth_budget.glsl"
+dest_files=["res://.godot/imported/depth_budget.glsl-acbfe31549034840995cd487615145fb.res"]
+
+[params]
+

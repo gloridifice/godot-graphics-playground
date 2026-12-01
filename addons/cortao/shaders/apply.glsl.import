@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://ceyr7fcu8nati"
+path="res://.godot/imported/apply.glsl-0e85c3e0ac3302d90586daed41ce3d6a.res"
+
+[deps]
+
+source_file="res://addons/cortao/shaders/apply.glsl"
+dest_files=["res://.godot/imported/apply.glsl-0e85c3e0ac3302d90586daed41ce3d6a.res"]
+
+[params]
+
