@@ -38,8 +38,29 @@ func capture(root: Node3D) -> bool:
 		if node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF: continue
 		var box := node.global_transform * node.get_aabb()
 		_bounds = box if _geometry.is_empty() else _bounds.merge(box)
-		_geometry.append_array(node.global_transform * node.mesh.get_faces())
+		_geometry.append_array(node.global_transform * _opaque_faces(node))
 	return not _geometry.is_empty() and _probes.create_from_faces(_geometry)
+
+# get_faces() includes blended surface overlays. A decal floating millimetres
+# above a wall would become a solid occluder over the entire wall.
+func _opaque_faces(node: MeshInstance3D) -> PackedVector3Array:
+	var mesh := node.mesh
+	var opaque := PackedInt32Array()
+	for i in mesh.get_surface_count():
+		var material := node.get_active_material(i)
+		if material and (not material is BaseMaterial3D or material.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED): continue
+		if mesh is ArrayMesh and mesh.surface_get_primitive_type(i) != Mesh.PRIMITIVE_TRIANGLES: continue
+		opaque.append(i)
+	if opaque.size() == mesh.get_surface_count(): return mesh.get_faces()
+	var faces := PackedVector3Array()
+	for i in opaque:
+		var arrays := mesh.surface_get_arrays(i)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		if arrays[Mesh.ARRAY_INDEX] == null:
+			faces.append_array(vertices)
+		else:
+			for index in arrays[Mesh.ARRAY_INDEX]: faces.append(vertices[index])
+	return faces
 
 func _own(rid: RID) -> RID:
 	if rid.is_valid(): _resources.append(rid)

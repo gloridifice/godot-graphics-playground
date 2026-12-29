@@ -13,11 +13,25 @@ func _ready() -> void:
 		set_process(false)
 		set_process_unhandled_key_input(false)
 		return
+	_use_shadowed_dirt()
 	$Camera3D.global_transform = $Views/Gallery.global_transform
 	hull.sun_direction = sun.global_basis.z
 	var compositor := Compositor.new()
 	compositor.compositor_effects = [hull]
 	world.compositor = compositor
+
+# Transparent materials render after the shadow resolve. Use the same tint in
+# both comparison modes without modifying the shared Sponza asset.
+func _use_shadowed_dirt() -> void:
+	var dirt := preload("res://assets/sponza/dirt_decal.tres")
+	var overlay := ShaderMaterial.new()
+	overlay.shader = preload("dirt_overlay.gdshader")
+	for parameter in [&"base_color", &"opacity_map", &"opacity_factor"]:
+		overlay.set_shader_parameter(parameter,dirt.get_shader_parameter(parameter))
+	for node: MeshInstance3D in $Subject/Sponza.find_children("*", "MeshInstance3D", true, false):
+		if not node.mesh: continue
+		for i in node.mesh.get_surface_count():
+			if node.get_active_material(i) == dirt: node.set_surface_override_material(i,overlay)
 
 func _exit_tree() -> void:
 	world.compositor = null

@@ -96,7 +96,7 @@
 ## Crosslight Hull 方向光阴影
 
 - [Sponza 阴影对照](../scenes/sponza_crosslight_hull.tscn) 继承 SRC 预览场景，F6 从二楼开始。H 在 Hull 与 Godot CSM 之间切换，V 显示各投影面，G 开关对角面优化，J/L 转动太阳，I 切换 SRC 间接光。1–3、WASD、Q/E 和方向键沿用飞行相机。主场景不变。
-- `addons/crosslight_hull/` 参考 [First Final Studio 演示](https://firstfinal.studio/media/demos/crosslight-hull/index.html)。对可见静态网格建立世界空间三角形快照，11×7 条 CPU 射线估计透视变形拐点与出射面占比。近面及四个侧面按最短出射时间分区；对角支撑面通过八角点分母和投影面积检查时可合成单遍。各面共用 2048×1024 深度图集；相机、投影、太阳方向和对角模式不变时复用图集。
+- `addons/crosslight_hull/` 参考 [First Final Studio 演示](https://firstfinal.studio/media/demos/crosslight-hull/index.html)。对可见静态网格按表面建立世界空间三角形快照，只收无材质或不透明 BaseMaterial3D 的三角面，跳过 ShaderMaterial 和透明表面。对照场景的污渍贴花在两种模式下都以乘法调制已受光的石材，不独立受光或投影，不修改共享资产。11×7 条 CPU 射线估计透视变形拐点与出射面占比。近面及四个侧面按最短出射时间分区；对角支撑面通过八角点分母和投影面积检查时可合成单遍。各面共用 2048×1024 深度图集；相机、投影、太阳方向和对角模式不变时复用图集。
 - Forward+ 单目对称透视、关闭 MSAA，阴影距离 60 m。POST_OPAQUE 由深度重建接收点，用相邻深度估算切向，按投影商法则修正 2×2 PCF。这里乘的是不透明颜色，因此场景只开太阳直射，SRC 在 POST_SKY 另加间接光；不能用它单独遮蔽多灯合成中的某一盏灯。不支持蒙皮、移动投影物、透明裁剪、双目或迟滞复用。`tests/crosslight_hull_test.gd` 用悬空方块与地面的实际像素验证不同光向下的投影和受光位置。
 
 ## CORTAO 屏幕空间 AO 实验
