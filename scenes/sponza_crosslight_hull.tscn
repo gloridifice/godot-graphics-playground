@@ -1,0 +1,26 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/sponza_src_preview.tscn" id="1_sponza"]
+[ext_resource type="Script" path="res://addons/crosslight_hull/demo.gd" id="2_controls"]
+
+[node name="SponzaCrosslightHull" instance=ExtResource("1_sponza")]
+script = ExtResource("2_controls")
+
+[node name="SplitRadianceCascades" parent="WorldEnvironment" index="0"]
+preview_in_editor = false
+
+[node name="Sun" parent="Subject" index="3"]
+rotation = Vector3(-1.1, 1.17, 0)
+visible = true
+shadow_enabled = false
+light_energy = 3.2
+light_indirect_energy = 2.0
+
+[node name="GalleryLight" parent="Subject" index="4"]
+visible = false
+
+[node name="Camera3D" parent="." index="3"]
+allow_torch_walk = false
+
+[node name="RenderTimings" parent="HUD" index="1"]
+visible = false

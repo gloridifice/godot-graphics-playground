@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bxat223m4mfyq"
+path="res://.godot/imported/cast.glsl-1c3e966747d585856b08c1e3f44e1c38.res"
+
+[deps]
+
+source_file="res://addons/crosslight_hull/cast.glsl"
+dest_files=["res://.godot/imported/cast.glsl-1c3e966747d585856b08c1e3f44e1c38.res"]
+
+[params]
+
